@@ -1,4 +1,4 @@
-<<<<<<< HEAD
+
 # Ctrl + Alt + Guess
 
 A host-led emoji quiz for Online Interns and Offline Interns. The host runs the game board, and players use a shared link to join by name from their own devices.
@@ -33,6 +33,3 @@ Each clue labels its theme. Available points decrease as the timer runs, from 10
 
 Edit `questions.js`. Each entry contains a category, an emoji clue, and the answer. To accept alternate names or spellings, add an array of aliases as the fourth item. Matching ignores capitalization, punctuation, and spacing. Keep Medium and Hard at ten questions each, in alternating team order. Medium starts with Online and Hard starts with Offline. Restart the Node.js process to load changes before creating the event room.
 =======
-# Ctrl-Alt-Guess-
-A simple guess the emoji game
->>>>>>> c535ca2cd13f7dd72454720f3f2fbb9b5cc83628
