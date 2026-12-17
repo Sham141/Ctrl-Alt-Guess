@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#060b21">
+  <title>Ctrl + Alt + Guess</title>
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/gradient-ascii.js"></script>
+  <script defer src="/app.js"></script>
+</head>
+<body>
+  <div class="gradient-ascii-container" aria-hidden="true">
+    <canvas class="gradient-ascii-canvas"></canvas>
+  </div>
+  <header class="masthead">
+    <div class="brand"><span class="brand-icon" aria-hidden="true">⌘</span> Ctrl + Alt + Guess</div>
+    <div class="toolbar">
+      <button id="sound" type="button" aria-pressed="false">Sound off</button>
+      <button id="full" type="button">Fullscreen <span aria-hidden="true">⤢</span></button>
+    </div>
+  </header>
+  <main id="app"></main>
+  <p id="notice" role="status" aria-live="polite"></p>
+  <footer></footer>
+</body>
+</html>
