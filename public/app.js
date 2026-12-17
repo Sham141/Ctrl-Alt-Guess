@@ -103,7 +103,7 @@ function joinForm() {
 function rules(live) {
   return '<section class="card narrow stack"><p class="eyebrow">How to play</p><h1>Game rules</h1><ol class="rules">' +
     '<li>Each team gets five questions per round. Online starts Medium and Offline starts Hard.</li>' +
-    '<li>One randomly selected player types answers on their device. Teammates may discuss.</li>' +
+    '<li>One player is randomly selected to answer. Teammates may discuss, and a team typist can submit for the selected player on a shared device.</li>' +
     '<li>Faster answers earn more points. Medium gives you 30 seconds for 5–10 points. Hard gives you 45 seconds for 10–20 points.</li>' +
     '<li>Keep guessing until the timer expires. The other team can then steal in 10 seconds for 3–5 points in Medium or 5–10 in Hard.</li>' +
     '<li>Give your best guess without searching or using AI. The game scores correct answers automatically.</li>' +
@@ -131,11 +131,12 @@ function lobby() {
   }).join('');
   return '<section class="stack"><div class="spread"><div><p class="eyebrow">Room ' + room +
     '</p><h1>Game lobby</h1></div>' + (state.host ? button('copy', 'Copy player link ↗', 'primary') : '') + '</div>' +
-    '<p class="muted">' + (state.host ? 'Share the room link with both teams. Offline players can register together from one laptop.' :
+    '<p class="muted">' + (state.host ? 'Share the room link with both teams. Each team can register its players in one browser.' :
       'Registered on this browser: ' + localNames.join(', ') + '. Waiting for the host to start.') + '</p>' +
     (state.host ? '<label>Player link<input id="join-link" readonly value="' + esc(joinLink()) + '"></label>' : '') +
     '<div class="split">' + rosters + '</div>' +
-    (player?.team === 'offline' ? '<form id="add-player" class="card roster-form"><label>Add another offline player' +
+    (player ? '<form id="add-player" class="card roster-form"><input type="hidden" name="team" value="' + esc(player.team) +
+      '"><label>Add another player to ' + names[player.team] +
       '<input name="name" required maxlength="32" autocomplete="off" placeholder="Player name"></label>' +
       '<button class="primary">Add player</button></form>' : '') +
     (state.host ? '<div class="actions">' + button('rules', 'Continue to rules →', 'primary',
@@ -172,8 +173,9 @@ function answerForm() {
   if (!state.turn) return '';
   const hint = state.running ? '' : state.phase === 'ready' || state.phase === 'steal'
     ? 'Waiting for the host to start the timer.' : 'The host paused the timer.';
+  const label = state.browserPlayers.length > 1 ? 'Answer for ' + esc(state.answeringPlayer) : 'Your answer';
   return '<form id="answer-form" data-turn="' + esc(state.turn) + '">' +
-    '<label>Your answer<input name="answer" required maxlength="120" autocomplete="off" spellcheck="false"></label>' +
+    '<label>' + label + '<input name="answer" required maxlength="120" autocomplete="off" spellcheck="false"></label>' +
     '<button class="primary"' + (state.running ? '' : ' disabled') + '>Submit answer</button>' +
     (hint ? '<p class="meta">' + hint + '</p>' : '') + '</form>';
 }
@@ -196,7 +198,7 @@ function gameplay() {
       '<span class="meta" id="available-points"></span>') + '</div>' +
     '<p class="team-label ' + team + '">' + (tie ? 'First correct answer wins' :
       (steal ? 'Steal · ' : '') + names[team]) + '</p><p class="pick ' + (tie ? '' : team) + '">' + playerLine +
-    (state.turn ? ' · Your turn' : '') + '</p><p class="emojis">' + esc(state.question.emojis) + '</p>' +
+    (state.turn && state.browserPlayers.length === 1 ? ' · Your turn' : '') + '</p><p class="emojis">' + esc(state.question.emojis) + '</p>' +
     answerForm() +
     (state.question.answer ? '<p class="answer">' + esc(state.question.answer) + '</p>' : '') +
     (state.result ? '<p class="meta">' + esc(state.result) + '</p>' : '') + '</div>' +
@@ -227,11 +229,11 @@ function render() {
   }
   const screens = { lobby, rules: () => rules(state.host), practice, round: roundIntro, game: gameplay, halftime: results, final: results };
   const previous = app.querySelector('#answer-form');
-  const previousRoster = state.screen === 'lobby' ? app.querySelector('#add-player input') : null;
+  const previousRoster = state.screen === 'lobby' ? app.querySelector('#add-player input[name="name"]') : null;
   const draft = previous && previous.dataset.turn === state.turn ? previous.elements.answer : previousRoster;
   const focused = draft && document.activeElement === draft;
   app.innerHTML = screens[state.screen]();
-  const input = app.querySelector('#answer-form input, #add-player input');
+  const input = app.querySelector('#answer-form input, #add-player input[name="name"]');
   if (input && draft) {
     input.value = draft.value;
     if (focused) {
@@ -356,7 +358,6 @@ app.addEventListener('submit', async event => {
   if (busy) return;
   const data = Object.fromEntries(new FormData(event.target));
   const target = adding ? room : data.room.trim().toUpperCase();
-  if (adding) data.team = 'offline';
   busy = true;
   revision++;
   try {
@@ -367,7 +368,7 @@ app.addEventListener('submit', async event => {
     history.replaceState(null, '', '/?room=' + room + '&join=1');
     if (adding) event.target.reset();
     accept(joined.state);
-    if (adding) app.querySelector('#add-player input')?.focus();
+    if (adding) app.querySelector('#add-player input[name="name"]')?.focus();
   } catch (error) { message(error.message); }
   finally { busy = false; }
 });

@@ -201,6 +201,7 @@ function snapshot(game, key) {
     host: key === game.host, player: browserPlayers[0]?.id,
     browserPlayers: browserPlayers.map(player => player.id),
     turn: selectedPlayer ? game.turn : null,
+    answeringPlayer: selectedPlayer?.name,
     turnLimits: screen === 'game' ? turnLimits(round, phase === 'steal') : null,
     lanAddress: key === game.host ? Object.values(networkInterfaces()).flat().find(address =>
       address.family === 'IPv4' && !address.internal)?.address : undefined,
@@ -224,8 +225,8 @@ function applyAction(game, route, key, data, receivedAt) {
       return { status: 400, error: 'Enter a name and choose a team.' };
     }
     const browserPlayer = game.players.find(player => player.key === key);
-    if (browserPlayer && (browserPlayer.team !== 'offline' || data.team !== 'offline')) {
-      return { status: 409, error: 'This browser is already registered. Only Offline Interns can share a browser.' };
+    if (browserPlayer && browserPlayer.team !== data.team) {
+      return { status: 409, error: 'This browser is registered to the other team. Use a separate browser profile for that team.' };
     }
     if (game.players.some(p => p.team === data.team && p.name.toLowerCase() === name.toLowerCase())) {
       return { status: 409, error: 'That name is already on this team. Add an initial to distinguish it.' };
