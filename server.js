@@ -4,8 +4,8 @@ const { randomBytes, randomInt } = require('node:crypto');
 const path = require('node:path');
 const { networkInterfaces } = require('node:os');
 const bank = require('./questions');
+const rooms = require('./room-store');
 
-const games = new Map();
 const teams = ['online', 'offline'];
 const settings = { medium: [30, 10], hard: [45, 20], tie: [20, 1] };
 const stealSeconds = 10;
@@ -90,8 +90,7 @@ function normalizeAnswer(value) {
   return value.normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
 }
 
-function submitAnswer(game, player, data) {
-  const now = Date.now();
+function submitAnswer(game, player, data, now) {
   updateClock(game, now);
   if (data.turn !== game.turn || !game.deadline) {
     return { status: 409, error: 'This turn is closed or the timer is paused.' };
@@ -217,6 +216,37 @@ function json(res, status, data) {
   res.end(JSON.stringify(data));
 }
 
+function applyAction(game, route, key, data, receivedAt) {
+  if (route === 'join') {
+    if (game.screen !== 'lobby') return { status: 409, error: 'This game has already started.' };
+    const name = typeof data.name === 'string' ? data.name.trim().replace(/\s+/g, ' ') : '';
+    if (!name || name.length > 32 || !teams.includes(data.team)) {
+      return { status: 400, error: 'Enter a name and choose a team.' };
+    }
+    const browserPlayer = game.players.find(player => player.key === key);
+    if (browserPlayer && (browserPlayer.team !== 'offline' || data.team !== 'offline')) {
+      return { status: 409, error: 'This browser is already registered. Only Offline Interns can share a browser.' };
+    }
+    if (game.players.some(p => p.team === data.team && p.name.toLowerCase() === name.toLowerCase())) {
+      return { status: 409, error: 'That name is already on this team. Add an initial to distinguish it.' };
+    }
+    const player = { id: randomBytes(8).toString('hex'), name, team: data.team, key: browserPlayer?.key ?? token() };
+    game.players.push(player);
+    return { status: 201, data: { key: player.key, state: snapshot(game, player.key) } };
+  }
+  if (route === 'action') {
+    if (key !== game.host) return { status: 403, error: 'Only the host can control the game.' };
+    command(game, data.action, data);
+    return { status: 200, data: snapshot(game, key) };
+  }
+  const browserPlayers = game.players.filter(player => player.key === key);
+  if (!browserPlayers.length) return { status: 403, error: 'Join the game to submit an answer.' };
+  const player = browserPlayers.find(candidate => isSelected(game, candidate));
+  const result = submitAnswer(game, player, data, receivedAt);
+  if (result.error) return result;
+  return { status: 200, data: { correct: result.correct, state: snapshot(game, key) }, changed: result.correct };
+}
+
 const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, 'http://localhost');
@@ -229,8 +259,8 @@ const server = http.createServer(async (req, res) => {
     const key = req.headers.authorization?.slice(7);
     const match = /^\/api\/games\/([A-Z0-9]{6})(?:\/(join|action|answer))?$/.exec(url.pathname);
     if (req.method === 'GET' && match && !match[2]) {
-      const game = games.get(match[1]);
-      return game ? json(res, 200, snapshot(game, key)) : json(res, 404, { error: 'Room not found.' });
+      const stored = await rooms.read(match[1]);
+      return stored ? json(res, 200, snapshot(JSON.parse(stored), key)) : json(res, 404, { error: 'Room not found.' });
     }
     if (req.method !== 'POST') return json(res, 404, { error: 'Page not found.' });
     let body = '';
@@ -238,48 +268,32 @@ const server = http.createServer(async (req, res) => {
       body += chunk;
       if (body.length > 4096) return json(res, 413, { error: 'Request too large.' });
     }
+    const receivedAt = Date.now();
     const data = JSON.parse(body || '{}');
     if (url.pathname === '/api/games') {
-      let code;
-      do { code = randomBytes(3).toString('hex').toUpperCase(); } while (games.has(code));
       const host = token();
-      const game = { ...fresh(), code, host, players: [], lastPick: {} };
-      games.set(code, game);
+      let game;
+      do {
+        const code = randomBytes(3).toString('hex').toUpperCase();
+        game = { ...fresh(), code, host, players: [], lastPick: {} };
+      } while (!(await rooms.create(game)));
       return json(res, 201, { key: host, state: snapshot(game, host) });
     }
-    const game = match && games.get(match[1]);
-    if (!game) return json(res, 404, { error: 'Room not found.' });
-    if (match[2] === 'join') {
-      if (game.screen !== 'lobby') return json(res, 409, { error: 'This game has already started.' });
-      const name = typeof data.name === 'string' ? data.name.trim().replace(/\s+/g, ' ') : '';
-      if (!name || name.length > 32 || !teams.includes(data.team)) throw Error('Enter a name and choose a team.');
-      const browserPlayer = game.players.find(player => player.key === key);
-      if (browserPlayer && (browserPlayer.team !== 'offline' || data.team !== 'offline')) {
-        return json(res, 409, { error: 'This browser is already registered. Only Offline Interns can share a browser.' });
-      }
-      if (game.players.some(p => p.team === data.team && p.name.toLowerCase() === name.toLowerCase())) {
-        return json(res, 409, { error: 'That name is already on this team. Add an initial to distinguish it.' });
-      }
-      const player = { id: randomBytes(8).toString('hex'), name, team: data.team, key: browserPlayer?.key ?? token() };
-      game.players.push(player);
-      return json(res, 201, { key: player.key, state: snapshot(game, player.key) });
-    }
-    if (match[2] === 'action') {
-      if (key !== game.host) return json(res, 403, { error: 'Only the host can control the game.' });
-      command(game, data.action, data);
-      return json(res, 200, snapshot(game, key));
-    }
-    if (match[2] === 'answer') {
-      const browserPlayers = game.players.filter(player => player.key === key);
-      if (!browserPlayers.length) return json(res, 403, { error: 'Join the game to submit an answer.' });
-      const player = browserPlayers.find(candidate => isSelected(game, candidate));
-      const result = submitAnswer(game, player, data);
+    if (!match?.[2]) return json(res, 404, { error: 'Page not found.' });
+    let stored = await rooms.read(match[1]);
+    for (let attempt = 0; attempt < 8; attempt++) {
+      if (!stored) return json(res, 404, { error: 'Room not found.' });
+      const game = JSON.parse(stored);
+      const result = applyAction(game, match[2], key, data, receivedAt);
       if (result.error) return json(res, result.status, { error: result.error });
-      return json(res, 200, { correct: result.correct, state: snapshot(game, key) });
+      if (result.changed === false) return json(res, result.status, result.data);
+      const update = await rooms.replace(game, stored);
+      if (update.saved) return json(res, result.status, result.data);
+      stored = update.current;
     }
-    return json(res, 404, { error: 'Page not found.' });
+    return json(res, 409, { error: 'The room changed while you were submitting. Try again.' });
   } catch (error) {
-    if (!res.headersSent) json(res, 400, { error: error.message });
+    if (!res.headersSent) json(res, error instanceof rooms.RoomStoreError ? 503 : 400, { error: error.message });
     else res.end();
   }
 });

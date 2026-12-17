@@ -1,4 +1,3 @@
-<<<<<<< HEAD
 # Ctrl + Alt + Guess
 
 A host-led emoji quiz for Online Interns and Offline Interns. The host runs the game board, and players use a shared link to join by name from their own devices.
@@ -10,9 +9,17 @@ A host-led emoji quiz for Online Interns and Offline Interns. The host runs the 
 3. Copy the player link and share it with both teams. Each player enters their name and picks a team. On the shared laptop, join as Offline Interns and use **Add another offline player** for each additional name.
 4. Once both teams have players, continue to the rules and practice question.
 
-The local player link works for devices that can reach the host on its network. To include remote players, run the app on a publicly reachable Node.js host and open the host board from that public address. Rooms run in server memory and last until the process stops. Browser refreshes rejoin the room on the same browser.
+The local player link works for devices that can reach the host on its network. To include remote players, open the host board from a publicly reachable deployment. With no shared storage configured, local rooms last until the Node.js process stops. Refreshing a page keeps that browser's room membership.
 
-The player link uses the origin of the host page and appends `/?room=ROOMCODE&join=1`. With a public deployment, share that link with both teams. A Vercel deployment needs a shared room store with atomic scoring updates because the current in-memory rooms are tied to a single Node.js process.
+The player link uses the origin of the host page and appends `/?room=ROOMCODE&join=1`. With a public deployment, share that link with both teams.
+
+## Deploy multiplayer on Vercel
+
+1. In Vercel Marketplace, connect an **Upstash Redis** database to this project and enable its credentials for **Production**. A database in one region close to the app is enough for the game.
+2. Under the project's **Environment Variables**, check that the integration added `KV_REST_API_URL` and `KV_REST_API_TOKEN`. If you already have an Upstash database, the server also accepts `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`. Use the token with write access.
+3. Deploy the updated files. Start a fresh room on the production URL and test joining from a second browser. Register as Offline Interns and add another teammate from that same browser.
+
+Vercel uses the shared room store for lobby membership, turn state, timers, and scores. Updates are atomic, and rooms expire after 24 hours without a successful update. Room codes created before Redis was enabled expire with the old deployment.
 
 ## Host a turn
 
@@ -32,7 +39,3 @@ Each clue labels its theme. Available points decrease as the timer runs, from 10
 ## Edit the question bank
 
 Edit `questions.js`. Each entry contains a category, an emoji clue, and the answer. To accept alternate names or spellings, add an array of aliases as the fourth item. Matching ignores capitalization, punctuation, and spacing. Keep Medium and Hard at ten questions each, in alternating team order. Medium starts with Online and Hard starts with Offline. Restart the Node.js process to load changes before creating the event room.
-=======
-# Ctrl-Alt-Guess-
-A simple guess the emoji game
->>>>>>> c535ca2cd13f7dd72454720f3f2fbb9b5cc83628
